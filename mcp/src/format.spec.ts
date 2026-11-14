@@ -49,4 +49,13 @@ describe('countsLine', () => {
   it('uses the plural otherwise', () => {
     expect(countsLine(0, 2)).toBe('(0 lines, 2 malformed lines skipped)');
   });
+
+  it('names the entries and the total the limit left out', () => {
+    expect(countsLine(2, 0, 'failure', 5)).toBe(
+      '(2 of 5 failures, 0 malformed lines skipped)',
+    );
+    expect(countsLine(1, 0, 'failure', 1)).toBe(
+      '(1 failure, 0 malformed lines skipped)',
+    );
+  });
 });

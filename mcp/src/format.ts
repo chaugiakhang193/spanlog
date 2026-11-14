@@ -31,11 +31,21 @@ function stackFrames(line: LogLine): string[] {
     .map((frame) => `    ${frame}`);
 }
 
-/** Closing line of a tool result: lines shown and malformed lines skipped. */
-export function countsLine(shown: number, skipped: number): string {
-  return `(${plural(shown, 'line')}, ${plural(skipped, 'malformed line')} skipped)`;
+/**
+ * Closing line of a tool result. It counts the entries shown and the malformed
+ * lines skipped. A total above the entries shown reads as "2 of 8 lines".
+ */
+export function countsLine(
+  shown: number,
+  skipped: number,
+  noun = 'line',
+  total = shown,
+): string {
+  const entries =
+    total > shown ? `${shown} of ${plural(total, noun)}` : plural(shown, noun);
+  return `(${entries}, ${plural(skipped, 'malformed line')} skipped)`;
 }
 
-function plural(count: number, noun: string): string {
+export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }

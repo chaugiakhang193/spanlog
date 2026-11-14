@@ -3,7 +3,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { B81E44_LINES, ORDER_LINES, writeLogFile } from './testing/fixtures.js';
+import {
+  B81E44_FAILURE,
+  B81E44_LINES,
+  ORDER_LINES,
+  writeLogFile,
+} from './testing/fixtures.js';
 import { CLI_PATH, StdioClient } from './testing/stdio-client.js';
 
 interface ToolResult {
@@ -57,19 +62,42 @@ describe('spanlog-mcp over stdio', () => {
     expect(response.result).toMatchObject({ protocolVersion: '2025-11-25' });
   });
 
-  it('lists find_request as a read-only tool that needs reqId', async () => {
+  it('lists the three read-only tools', async () => {
     const server = await startWith(
       await writeLogFile(dir, 'app.log', ORDER_LINES),
     );
 
     const response = await server.request('tools/list');
 
+    const readOnly = { readOnlyHint: true, openWorldHint: false };
     expect(response.result).toMatchObject({
       tools: [
         {
           name: 'find_request',
           inputSchema: { type: 'object', required: ['reqId'] },
-          annotations: { readOnlyHint: true, openWorldHint: false },
+          annotations: readOnly,
+        },
+        {
+          name: 'failures',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              sinceMinutes: { type: 'integer' },
+              service: { type: 'string' },
+              limit: { type: 'integer', minimum: 1, maximum: 100 },
+            },
+          },
+          annotations: readOnly,
+        },
+        {
+          name: 'slowest',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              action: { enum: ['request', 'run', 'call', 'query'] },
+            },
+          },
+          annotations: readOnly,
         },
       ],
     });
@@ -95,6 +123,44 @@ describe('spanlog-mcp over stdio', () => {
         ),
       },
     ]);
+  });
+
+  it('returns the failures and the slowest lines through tools/call', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const failed = await server.request('tools/call', {
+      name: 'failures',
+      arguments: {},
+    });
+    const slow = await server.request('tools/call', {
+      name: 'slowest',
+      arguments: { limit: 1 },
+    });
+
+    expect((failed.result as ToolResult).content[0]?.text).toBe(
+      [...B81E44_FAILURE, '(1 failure, 0 malformed lines skipped)'].join('\n'),
+    );
+    expect((slow.result as ToolResult).content[0]?.text).toBe(
+      [
+        '2026-10-24T14:15:04.310Z WARN  [shop] req=7f3a9c POST /orders | SLOW 201 1192ms',
+        '(1 of 4 lines, 0 malformed lines skipped)',
+      ].join('\n'),
+    );
+  });
+
+  it('returns isError for a limit above 100', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const response = await server.request('tools/call', {
+      name: 'slowest',
+      arguments: { limit: 101 },
+    });
+
+    expect((response.result as ToolResult).isError).toBe(true);
   });
 
   it('returns isError with the path when the log file is missing', async () => {

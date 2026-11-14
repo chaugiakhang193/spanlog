@@ -118,6 +118,89 @@ export const B81E44_LINES = [
   '2026-10-24T14:15:04.305Z WARN  [shop] req=b81e44 POST /orders | FAILED 500 5ms',
 ];
 
+/**
+ * Failures of the billing service an hour after ORDER_LINES. The call of d5e601
+ * throws a string and leaves no stack. ReportJob runs outside any request.
+ */
+export const BILLING_LINES: Record<string, unknown>[] = [
+  {
+    time: '2026-10-24T15:20:00.000Z',
+    level: 'info',
+    service: 'billing',
+    reqId: 'd5e601',
+    action: 'request',
+    target: 'POST /invoices',
+    phase: 'START',
+    msg: 'POST /invoices | START',
+  },
+  {
+    time: '2026-10-24T15:20:00.040Z',
+    level: 'error',
+    service: 'billing',
+    reqId: 'd5e601',
+    scope: 'InvoiceService',
+    method: 'create',
+    action: 'call',
+    target: 'TaxClient.quote',
+    phase: 'FAILED',
+    ms: 38.2,
+    err: { message: 'tax service unavailable' },
+    msg: 'InvoiceService.create - call TaxClient.quote | FAILED 38.2ms tax service unavailable',
+  },
+  {
+    time: '2026-10-24T15:20:00.041Z',
+    level: 'info',
+    service: 'billing',
+    reqId: 'd5e601',
+    scope: 'InvoiceService',
+    method: 'create',
+    action: 'run',
+    phase: 'FAILED',
+    ms: 39,
+    err: { message: 'tax service unavailable' },
+    msg: 'InvoiceService.create - run | FAILED 39ms tax service unavailable',
+  },
+  {
+    time: '2026-10-24T15:20:00.042Z',
+    level: 'warn',
+    service: 'billing',
+    reqId: 'd5e601',
+    action: 'request',
+    target: 'POST /invoices',
+    phase: 'FAILED',
+    ms: 42,
+    status: 502,
+    msg: 'POST /invoices | FAILED 502 42ms',
+  },
+  {
+    time: '2026-10-24T15:21:00.000Z',
+    level: 'error',
+    service: 'billing',
+    scope: 'ReportJob',
+    method: 'run',
+    action: 'run',
+    phase: 'FAILED',
+    ms: 2500,
+    err: {
+      name: 'Error',
+      message: 'disk full',
+      stack:
+        'Error: disk full\n' +
+        '    at ReportJob.run (file:///app/src/report.job.js:8:13)',
+    },
+    msg: 'ReportJob.run - run | FAILED 2500ms Error: disk full',
+  },
+];
+
+/**
+ * The block of b81e44 in what failures returns for a file of ORDER_LINES. It is
+ * B81E44_LINES without the START line and the outer run line.
+ */
+export const B81E44_FAILURE = [
+  ...B81E44_LINES.slice(1, 4),
+  ...B81E44_LINES.slice(5),
+];
+
 /** Writes the lines to a file in dir, one per line, and returns its path. */
 export async function writeLogFile(
   dir: string,

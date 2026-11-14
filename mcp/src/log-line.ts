@@ -9,6 +9,7 @@ const logLineSchema = z.object({
   reqId: z.string().min(1).optional(),
   action: z.enum(['request', 'run', 'call', 'query']),
   phase: z.enum(['START', 'DONE', 'SLOW', 'FAILED', 'ABORTED']),
+  ms: z.number().optional(),
   err: z
     .object({
       name: z.string().optional(),

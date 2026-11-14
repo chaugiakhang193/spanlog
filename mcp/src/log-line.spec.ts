@@ -35,6 +35,10 @@ describe('parseLogLine', () => {
       '{"time":"2026-10-24 21:15:03.118 +07:00","level":"info","service":"shop","action":"run","phase":"START","msg":"run | START"}',
     ],
     [
+      'an ms that is not a number',
+      '{"time":"2026-10-24T14:15:03.118Z","level":"info","service":"shop","action":"run","phase":"DONE","ms":"3","msg":"run | DONE 3ms"}',
+    ],
+    [
       'a pino line',
       '{"level":30,"time":1761315303118,"service":"shop","action":"run","phase":"START","msg":"run | START"}',
     ],
