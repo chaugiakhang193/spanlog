@@ -115,6 +115,16 @@ All implementations follow one [specification](docs/log-format.md) and are teste
   `errorMessage` option replaces it.
 - The request line holds the real path without its query string. A path can hold personal data.
 
+## Search the logs from an AI assistant
+
+[`@spanlog/mcp`](mcp/README.md) is an MCP server for log files written by the JSON writer. An AI assistant connected to
+it can ask for every line of one request, the newest failures or the slowest lines, and gets those lines back instead
+of the whole file.
+
+```bash
+npx -y @spanlog/mcp --file /var/log/shop/app.log
+```
+
 ## Other tools
 
 spanlog is not a logger. It decides which lines to write and hands them to a sink, and `pinoSink`, `SlogSink` and

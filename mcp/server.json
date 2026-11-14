@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.chaugiakhang193/spanlog-mcp",
+  "title": "spanlog",
+  "description": "Find the lines of one request, the newest failures and the slowest calls in spanlog JSON logs",
+  "repository": {
+    "url": "https://github.com/chaugiakhang193/spanlog",
+    "source": "github",
+    "subfolder": "mcp"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@spanlog/mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--file",
+          "description": "Absolute path of a log file written by the spanlog JSON writer",
+          "format": "filepath",
+          "isRequired": true,
+          "isRepeated": true
+        }
+      ]
+    }
+  ]
+}
