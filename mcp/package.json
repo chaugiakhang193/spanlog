@@ -1,0 +1,49 @@
+{
+  "name": "@spanlog/mcp",
+  "version": "0.1.0",
+  "description": "MCP server that lets an AI assistant search spanlog JSON log files",
+  "keywords": [
+    "mcp",
+    "logging",
+    "request-id"
+  ],
+  "homepage": "https://github.com/chaugiakhang193/spanlog/tree/main/mcp#readme",
+  "bugs": "https://github.com/chaugiakhang193/spanlog/issues",
+  "license": "MIT",
+  "author": "chaugiakhang193",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chaugiakhang193/spanlog.git",
+    "directory": "mcp"
+  },
+  "mcpName": "io.github.chaugiakhang193/spanlog-mcp",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "spanlog-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "vitest run",
+    "format": "prettier --write \"src/**/*.ts\" \"*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"*.ts\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

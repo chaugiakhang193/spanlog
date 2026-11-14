@@ -1,0 +1,173 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { B81E44_LINES, ORDER_LINES, writeLogFile } from './testing/fixtures.js';
+import { CLI_PATH, StdioClient } from './testing/stdio-client.js';
+
+interface ToolResult {
+  content: { type: string; text: string }[];
+  isError?: boolean;
+}
+
+const packageJson = JSON.parse(
+  await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+) as { version: string };
+
+describe('spanlog-mcp over stdio', () => {
+  let dir: string;
+  let client: StdioClient | undefined;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'spanlog-mcp-'));
+  });
+
+  afterEach(async () => {
+    await client?.close();
+    client = undefined;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function startWith(file: string): Promise<StdioClient> {
+    client = StdioClient.start(['--file', file]);
+    await client.initialize();
+    return client;
+  }
+
+  it('answers initialize with its name and the package version', async () => {
+    const file = await writeLogFile(dir, 'app.log', ORDER_LINES);
+    client = StdioClient.start(['--file', file]);
+
+    const response = await client.initialize('2025-11-25');
+
+    expect(response.result).toMatchObject({
+      protocolVersion: '2025-11-25',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'spanlog', version: packageJson.version },
+    });
+  });
+
+  it('answers a newer protocol version with the latest one it supports', async () => {
+    const file = await writeLogFile(dir, 'app.log', ORDER_LINES);
+    client = StdioClient.start(['--file', file]);
+
+    const response = await client.initialize('2026-07-28');
+
+    expect(response.result).toMatchObject({ protocolVersion: '2025-11-25' });
+  });
+
+  it('lists find_request as a read-only tool that needs reqId', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const response = await server.request('tools/list');
+
+    expect(response.result).toMatchObject({
+      tools: [
+        {
+          name: 'find_request',
+          inputSchema: { type: 'object', required: ['reqId'] },
+          annotations: { readOnlyHint: true, openWorldHint: false },
+        },
+      ],
+    });
+  });
+
+  it('returns the lines of a request through tools/call', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const response = await server.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: 'b81e44' },
+    });
+
+    const result = response.result as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([
+      {
+        type: 'text',
+        text: [...B81E44_LINES, '(4 lines, 0 malformed lines skipped)'].join(
+          '\n',
+        ),
+      },
+    ]);
+  });
+
+  it('returns isError with the path when the log file is missing', async () => {
+    const missing = join(dir, 'missing.log');
+    const server = await startWith(missing);
+
+    const response = await server.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: 'b81e44' },
+    });
+
+    const result = response.result as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain(
+      `Log file not found: ${missing}.`,
+    );
+  });
+
+  it('keeps serving after a call with an empty reqId', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const invalid = await server.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: '' },
+    });
+    const valid = await server.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: '7f3a9c' },
+    });
+
+    expect((invalid.result as ToolResult).isError).toBe(true);
+    expect((valid.result as ToolResult).isError).toBeUndefined();
+  });
+
+  it('writes only JSON-RPC messages to stdout', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+    await server.request('tools/list');
+
+    for (const text of server.stdoutLines) {
+      expect(JSON.parse(text)).toMatchObject({ jsonrpc: '2.0' });
+    }
+  });
+});
+
+describe('spanlog-mcp arguments', () => {
+  it('exits with code 2 and the usage on stderr without --file', () => {
+    const run = spawnSync(process.execPath, [CLI_PATH], { encoding: 'utf8' });
+
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('spanlog-mcp needs at least one --file.');
+    expect(run.stderr).toContain('Usage: spanlog-mcp --file <path>');
+  });
+
+  it('exits with code 2 on an unknown option', () => {
+    const run = spawnSync(process.execPath, [CLI_PATH, '--files', 'app.log'], {
+      encoding: 'utf8',
+    });
+
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain("Unknown option '--files'");
+  });
+
+  it('prints the version', () => {
+    const run = spawnSync(process.execPath, [CLI_PATH, '--version'], {
+      encoding: 'utf8',
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(`${packageJson.version}\n`);
+  });
+});
