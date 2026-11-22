@@ -239,6 +239,30 @@ describe('traced', () => {
     expect(written[1]?.level).toBe('warn');
   });
 
+  it('uses the default slowMs of 500', async () => {
+    const { spanlog, written } = setup();
+    let clock = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+    try {
+      await spanlog.call('at the limit', async () => {
+        clock += 500;
+      });
+      await spanlog.call('past it', async () => {
+        clock += 501;
+      });
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(written.map((line) => line.fields.phase)).toEqual([
+      'START',
+      'DONE',
+      'START',
+      'SLOW',
+    ]);
+  });
+
   it('writes lines outside a request without reqId', async () => {
     const { spanlog, written } = setup();
     const inventory = spanlog.traced(

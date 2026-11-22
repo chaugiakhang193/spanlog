@@ -134,6 +134,48 @@ describe('logRequests', () => {
     expect(done.fields.reqId).toBe(response.headers.get('x-request-id'));
   });
 
+  it.each([
+    [64, true],
+    [65, false],
+  ])('keeps an incoming id of %i characters: %s', async (length, kept) => {
+    const { baseUrl, lineWith } = await setup(orderRoutes);
+    const incoming = 'a'.repeat(length);
+
+    const response = await fetch(`${baseUrl}/orders/A1`, {
+      method: 'POST',
+      headers: { 'x-request-id': incoming },
+    });
+    const done = await lineWith('| DONE 201');
+
+    expect(done.fields.reqId === incoming).toBe(kept);
+    expect(response.headers.get('x-request-id')).toBe(done.fields.reqId);
+  });
+
+  it('replaces an incoming id with a space even when it is short', async () => {
+    const { baseUrl, lineWith } = await setup(orderRoutes);
+
+    const response = await fetch(`${baseUrl}/orders/A1`, {
+      method: 'POST',
+      headers: { 'x-request-id': 'a b' },
+    });
+    const done = await lineWith('| DONE 201');
+
+    expect(response.headers.get('x-request-id')).toMatch(/^[0-9a-f]{8}$/);
+    expect(done.fields.reqId).toBe(response.headers.get('x-request-id'));
+  });
+
+  it('keeps the path when the query holds another question mark', async () => {
+    const { written, baseUrl, lineWith } = await setup(orderRoutes);
+
+    const response = await fetch(`${baseUrl}/orders/A1?a=b?c`, {
+      method: 'POST',
+    });
+    await lineWith('| DONE 201');
+
+    expect(response.status).toBe(201);
+    expect(written[0]?.fields.target).toBe('POST /orders/A1');
+  });
+
   it('ends with FAILED 500 and reports the error once on the run line', async () => {
     const { written, baseUrl, lineWith } = await setup(orderRoutes);
 

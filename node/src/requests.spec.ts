@@ -57,6 +57,23 @@ describe('startRequest', () => {
     expect(shapeWithLevel(written[1]!)).toBe('warn GET /report | SLOW 200 Nms');
   });
 
+  it('uses the offset of the host on the readable line', () => {
+    const { spanlog, written } = setup({ utcOffsetMinutes: undefined });
+    spanlog.startRequest('GET /x');
+
+    // The offset is the third token of the readable line, between the clock
+    // and the level.
+    const offset = written[0]?.lines[0]?.split(' ')[2] ?? '';
+    const minutes = -new Date().getTimezoneOffset();
+    const sign = minutes < 0 ? '-' : '+';
+    const part = (value: number) => String(value).padStart(2, '0');
+    expect(offset).toBe(
+      `${sign}${part(Math.trunc(Math.abs(minutes) / 60))}:${part(
+        Math.abs(minutes) % 60,
+      )}`,
+    );
+  });
+
   it('writes ABORTED without a status', () => {
     const { spanlog, written } = setupAtDebug();
     spanlog.startRequest('GET /stream').abort();

@@ -230,4 +230,34 @@ describe('call', () => {
       }),
     ).rejects.toBe(boom);
   });
+
+  it('keeps the frame around it for a wrapped method inside fn', async () => {
+    const { spanlog, written } = setup();
+    class Inventory {
+      async reserve(): Promise<number> {
+        return 1;
+      }
+    }
+    const inventory = spanlog.traced(new Inventory(), 'Inventory');
+    class Repo {
+      async find(): Promise<number> {
+        return spanlog.call('cache', () => inventory.reserve());
+      }
+    }
+    const repo = spanlog.traced(new Repo(), 'Repo');
+
+    await repo.find();
+
+    expect(written.map(shape)[2]).toBe(
+      'Repo.find - call Inventory.reserve | START',
+    );
+  });
+
+  it('keeps the reqId of withRequest on the lines of an explicit call', async () => {
+    const { spanlog, written } = setup();
+
+    await spanlog.withRequest('r-8', () => spanlog.call('step', async () => 1));
+
+    expect(written.map((line) => line.fields.reqId)).toEqual(['r-8', 'r-8']);
+  });
 });

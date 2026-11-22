@@ -281,6 +281,32 @@ describe('logQueries pairing', () => {
     ]);
   });
 
+  it('names the tables the transaction wrote on a rollback', async () => {
+    const { log, lines, dataSource } = setup();
+    const runner = sqljsRunner(dataSource);
+
+    await log.withRequest('one', async () => {
+      await runner.query('BEGIN');
+      await runner.query('INSERT INTO carts (v) VALUES (1)');
+      await runner.query('ROLLBACK');
+    });
+
+    const rollback = lines.filter((line) => line.fields.op === 'ROLLBACK');
+    expect(rollback.map((line) => line.fields.tables)).toEqual([
+      ['carts'],
+      ['carts'],
+    ]);
+  });
+
+  it('refuses a data source that is not initialized', () => {
+    const { log } = setup();
+    const dataSource = { isInitialized: false, subscribers: [] };
+
+    expect(() => logQueries(dataSource as unknown as DataSource, log)).toThrow(
+      'initialized DataSource',
+    );
+  });
+
   // The query method of the SQL.js driver reaches beforeQuery without an await.
   // A statement issued from a query event there replaces the store of the
   // statement around it.
