@@ -983,6 +983,36 @@
           "2026-10-24 14:15:03.120 +00:00 INFO  [shop] req=- call t | DONE 0ms {\"value\":0}"
         ]
       }
+    },
+    {
+      "name": "millisecond below 100 keeps three digits",
+      "options": { "utcOffsetMinutes": 420 },
+      "event": {
+        "time": "2026-10-24T14:15:03.007Z",
+        "service": "shop",
+        "reqId": "7f3a9c",
+        "scope": "OrderService",
+        "method": "handleOrder",
+        "action": "run",
+        "phase": "DONE",
+        "durationMs": 3.04
+      },
+      "expect": {
+        "level": "info",
+        "msg": "OrderService.handleOrder - run | DONE 3ms",
+        "fields": {
+          "service": "shop",
+          "reqId": "7f3a9c",
+          "scope": "OrderService",
+          "method": "handleOrder",
+          "action": "run",
+          "phase": "DONE",
+          "ms": 3
+        },
+        "lines": [
+          "2026-10-24 21:15:03.007 +07:00 INFO  [shop] [OrderService.handleOrder] req=7f3a9c run | DONE 3ms"
+        ]
+      }
     }
   ],
   "sql": [
@@ -1435,6 +1465,24 @@
       "sql": "SELECT update FROM orders",
       "op": "SELECT",
       "tables": ["FROM", "orders"]
+    },
+    {
+      "name": "common table expression whose body starts with merge",
+      "sql": "WITH moved AS (MERGE INTO warehouse.items USING staging ON true WHEN MATCHED THEN DO NOTHING RETURNING id) SELECT id FROM moved",
+      "op": "SELECT",
+      "tables": ["warehouse.items"]
+    },
+    {
+      "name": "reference to a common table expression with a schema prefix",
+      "sql": "WITH latest AS (SELECT id FROM warehouse.items) SELECT * FROM public.latest",
+      "op": "SELECT",
+      "tables": ["warehouse.items", "public.latest"]
+    },
+    {
+      "name": "schema-qualified name whose schema shares a name with an expression",
+      "sql": "WITH data AS (SELECT 1) SELECT * FROM data.public",
+      "op": "SELECT",
+      "tables": ["data.public"]
     }
   ],
   "transactions": [
