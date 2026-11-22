@@ -62,6 +62,25 @@ func TestJSONSinkWritesTheLineOfTheSpecExample(t *testing.T) {
 	}
 }
 
+func TestSlogSinkLeavesReqIdOutWhenItIsEmpty(t *testing.T) {
+	var buffer bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buffer, nil))
+	rendered := Render(failedCallEvent(), RenderOptions{})
+	rendered.Fields.ReqID = ""
+
+	if err := SlogSink(logger).Write(rendered); err != nil {
+		t.Fatal(err)
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(buffer.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["reqId"]; ok {
+		t.Errorf("reqId = %v, want no attribute", got["reqId"])
+	}
+}
+
 func TestSlogSinkHandsFieldsToTheLogger(t *testing.T) {
 	var buffer bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buffer, nil))

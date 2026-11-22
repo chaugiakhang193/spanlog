@@ -315,6 +315,64 @@ func TestUintptrPanicIsDescribedByItsText(t *testing.T) {
 	}
 }
 
+// The expected text is spelled out here. The other tests compare with the constants.
+func TestThrownValueAndUnreadableNamesArePinned(t *testing.T) {
+	log, sink := newTestLogger(Options{})
+	func() {
+		defer func() { _ = recover() }()
+		_ = panicThrough(log, context.Background(), struct{ Code string }{"E1"})
+	}()
+	if got := sink.seen[2].Fields.Err.Name; got != "ThrownValue" {
+		t.Errorf("thrown value name = %q", got)
+	}
+
+	unreadable, unreadableSink := newTestLogger(Options{})
+	func() {
+		defer func() { _ = recover() }()
+		_ = panicThrough(unreadable, context.Background(), make(chan int))
+	}()
+	got := unreadableSink.seen[2].Fields.Err
+	if got.Name != "UnreadableError" || got.Message != "[unreadable thrown value]" {
+		t.Errorf("unreadable err = %+v", got)
+	}
+}
+
+func TestStackOfAThrownValueStartsWithTheName(t *testing.T) {
+	log, sink := newTestLogger(Options{})
+	func() {
+		defer func() { _ = recover() }()
+		_ = panicThrough(log, context.Background(), struct{ Code string }{"E1"})
+	}()
+
+	stack := sink.seen[2].Fields.Err.Stack
+	if !strings.HasPrefix(stack, `ThrownValue: {"Code":"E1"}`) {
+		t.Errorf("stack = %q", stack)
+	}
+}
+
+func TestStackOfADeepPanicKeeps32Frames(t *testing.T) {
+	log, sink := newTestLogger(Options{})
+	var nest func(depth int)
+	nest = func(depth int) {
+		if depth == 0 {
+			panic("bottom")
+		}
+		nest(depth - 1)
+	}
+	func() {
+		defer func() { _ = recover() }()
+		_ = log.Call(context.Background(), "t", func(context.Context) error {
+			nest(40)
+			return nil
+		})
+	}()
+
+	frames := strings.Count(sink.seen[1].Fields.Err.Stack, "\n    at ")
+	if frames != 32 {
+		t.Errorf("stack has %d frames, want 32", frames)
+	}
+}
+
 func TestFieldsKeepOwnFramesAndReadableLinesLeaveThemOut(t *testing.T) {
 	log, sink := newTestLogger(Options{})
 

@@ -82,7 +82,12 @@ func TestMiddlewareRecordsStatusFailedAndSlow(t *testing.T) {
 			w.WriteHeader(404)
 			w.WriteHeader(500)
 		}, "info GET / | DONE 404 Nms"},
-		"server error": {Options{}, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }, "warn GET / | FAILED 503 Nms"},
+		"second status after 200": {Options{}, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(200)
+			w.WriteHeader(500)
+		}, "info GET / | DONE 200 Nms"},
+		"internal error": {Options{}, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, "warn GET / | FAILED 500 Nms"},
+		"server error":   {Options{}, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(503) }, "warn GET / | FAILED 503 Nms"},
 		"slow": {Options{SlowMs: &limit}, func(http.ResponseWriter, *http.Request) {
 			time.Sleep(5 * time.Millisecond)
 		}, "warn GET / | SLOW 200 Nms"},

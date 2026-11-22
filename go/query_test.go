@@ -56,6 +56,21 @@ func TestStartQueryBelongsToTheFrameOfTheContext(t *testing.T) {
 	}
 }
 
+func TestStartQueryKeepsAnEmptyListForNilRolledBackTables(t *testing.T) {
+	log, sink := newTestLogger(Options{})
+
+	log.StartQuery(context.Background(), "ROLLBACK", WithRolledBackTables(nil)).End()
+
+	if len(sink.seen) != 2 {
+		t.Fatalf("got %d lines, want 2", len(sink.seen))
+	}
+	for _, rendered := range sink.seen {
+		if rendered.Fields.Tables == nil || len(rendered.Fields.Tables) != 0 {
+			t.Errorf("%s: tables = %#v, want an empty list that is not nil", rendered.Msg, rendered.Fields.Tables)
+		}
+	}
+}
+
 func TestStartQueryNamesTheTablesARollbackUndoes(t *testing.T) {
 	log, sink := newTestLogger(Options{})
 

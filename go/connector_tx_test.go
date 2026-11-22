@@ -3,6 +3,7 @@ package spanlog
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"reflect"
 	"slices"
@@ -101,6 +102,60 @@ func TestConnectorForgetsTheTablesOfACommittedTransaction(t *testing.T) {
 		t.Errorf("last line = %q", last)
 	}
 }
+
+// A write outside a transaction is not kept. The ROLLBACK after it names nothing.
+func TestConnectorKeepsWritesOutsideATransactionOutOfTheRollback(t *testing.T) {
+	backend := newFakeBackend()
+	db, sink, _ := openLoggedDB(t, backend, false)
+	ctx := context.Background()
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO orders (id) VALUES ($1)", 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO carts (id) VALUES ($1)", 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+
+	last := sink.seen[len(sink.seen)-1]
+	if last.Fields.Op != "ROLLBACK" || len(last.Fields.Tables) != 0 {
+		t.Errorf("rollback line = %s, tables %q", last.Msg, last.Fields.Tables)
+	}
+}
+
+// Code that reaches the driver through Conn.Raw can close rows more than once.
+func TestRowsClosedAgainLeaveTheNextTransactionAlone(t *testing.T) {
+	log, _ := newTestLogger(Options{})
+	conn := &loggedConn{logger: log}
+	conn.transaction.begin()
+	rows := &loggedRows{
+		inner:     closedRows{},
+		conn:      conn,
+		statement: conn.start(context.Background(), "INSERT INTO orders (id) VALUES (1) RETURNING id"),
+	}
+	_ = rows.Close()
+	conn.transaction.end()
+	conn.transaction.begin()
+
+	_ = rows.Close()
+
+	if undone := conn.transaction.rollBack(); len(undone) != 0 {
+		t.Errorf("the next transaction names %q", undone)
+	}
+}
+
+type closedRows struct{ driver.Rows }
+
+func (closedRows) Close() error { return nil }
 
 func TestConnectorWritesAFailedRollback(t *testing.T) {
 	backend := newFakeBackend()
