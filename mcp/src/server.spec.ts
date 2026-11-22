@@ -163,6 +163,39 @@ describe('spanlog-mcp over stdio', () => {
     expect((response.result as ToolResult).isError).toBe(true);
   });
 
+  it('returns isError for a sinceMinutes that is not positive', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const negative = await server.request('tools/call', {
+      name: 'failures',
+      arguments: { sinceMinutes: -1 },
+    });
+    const zero = await server.request('tools/call', {
+      name: 'failures',
+      arguments: { sinceMinutes: 0 },
+    });
+
+    expect((negative.result as ToolResult).isError).toBe(true);
+    expect((zero.result as ToolResult).isError).toBe(true);
+  });
+
+  it('answers a reqId shorter than five characters', async () => {
+    const server = await startWith(
+      await writeLogFile(dir, 'app.log', ORDER_LINES),
+    );
+
+    const response = await server.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: 'r-12' },
+    });
+
+    const result = response.result as ToolResult;
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toContain('No line has reqId r-12.');
+  });
+
   it('returns isError with the path when the log file is missing', async () => {
     const missing = join(dir, 'missing.log');
     const server = await startWith(missing);
@@ -195,6 +228,22 @@ describe('spanlog-mcp over stdio', () => {
 
     expect((invalid.result as ToolResult).isError).toBe(true);
     expect((valid.result as ToolResult).isError).toBeUndefined();
+  });
+
+  it('reports a missing relative --file with its resolved path', async () => {
+    client = StdioClient.start(['--file', 'gone.log'], { cwd: dir });
+    await client.initialize();
+
+    const response = await client.request('tools/call', {
+      name: 'find_request',
+      arguments: { reqId: 'b81e44' },
+    });
+
+    const result = response.result as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain(
+      `Log file not found: ${join(dir, 'gone.log')}`,
+    );
   });
 
   it('writes only JSON-RPC messages to stdout', async () => {
@@ -235,5 +284,15 @@ describe('spanlog-mcp arguments', () => {
 
     expect(run.status).toBe(0);
     expect(run.stdout).toBe(`${packageJson.version}\n`);
+  });
+
+  it('prints the usage on --help', () => {
+    const run = spawnSync(process.execPath, [CLI_PATH, '--help'], {
+      encoding: 'utf8',
+    });
+
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain('Usage: spanlog-mcp --file <path>');
+    expect(run.stdout).toContain('--file <path>  a file of JSON writer lines');
   });
 });

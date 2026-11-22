@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import {
   B81E44_FAILURE,
   BILLING_LINES,
   ORDER_LINES,
+  STACK,
   writeLogFile,
 } from './testing/fixtures.js';
 
@@ -19,6 +20,27 @@ const D5E601_BLOCK = [
   '2026-10-24T15:20:00.040Z ERROR [billing] req=d5e601 InvoiceService.create - call TaxClient.quote | FAILED 38.2ms tax service unavailable',
   '2026-10-24T15:20:00.042Z WARN  [billing] req=d5e601 POST /invoices | FAILED 502 42ms',
 ];
+
+function failingRequests(count: number): Record<string, unknown>[] {
+  const base = Date.parse('2026-10-24T15:00:00.000Z');
+  const lines: Record<string, unknown>[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const time = new Date(base + index * 1000).toISOString();
+    lines.push({
+      time,
+      level: 'warn',
+      service: 'shop',
+      reqId: `f${String(index).padStart(2, '0')}`,
+      action: 'request',
+      target: 'POST /orders',
+      phase: 'FAILED',
+      ms: 5,
+      status: 500,
+      msg: 'POST /orders | FAILED 500 5ms',
+    });
+  }
+  return lines;
+}
 
 describe('failures', () => {
   let dir: string;
@@ -34,6 +56,121 @@ describe('failures', () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it('returns twenty failures by default', async () => {
+    const file = await writeLogFile(dir, 'many.log', failingRequests(21));
+
+    const text = await failures([file], {});
+
+    const shown = text
+      .split('\n')
+      .filter((line) => line.includes('| FAILED 500 5ms'));
+    expect(shown).toHaveLength(20);
+    expect(text.split('\n').at(-1)).toBe(
+      '(20 of 21 failures, 0 malformed lines skipped)',
+    );
+  });
+
+  it('shows no cause from the lines before the first failure of a request', async () => {
+    const file = await writeLogFile(dir, 'cause.log', [
+      {
+        time: '2026-10-24T15:20:00.000Z',
+        level: 'info',
+        service: 'shop',
+        reqId: 'rc2',
+        action: 'request',
+        target: 'POST /x',
+        phase: 'START',
+        msg: 'POST /x | START',
+      },
+      {
+        time: '2026-10-24T15:20:00.010Z',
+        level: 'info',
+        service: 'shop',
+        reqId: 'rc2',
+        scope: 'OrderService',
+        method: 'handle',
+        action: 'call',
+        target: 'B.c',
+        phase: 'DONE',
+        ms: 2,
+        msg: 'OrderService.handle - call B.c | DONE 2ms',
+      },
+      {
+        time: '2026-10-24T15:20:00.020Z',
+        level: 'warn',
+        service: 'shop',
+        reqId: 'rc2',
+        action: 'request',
+        target: 'POST /x',
+        phase: 'FAILED',
+        ms: 20,
+        status: 500,
+        msg: 'POST /x | FAILED 500 20ms',
+      },
+    ]);
+
+    const text = await failures([file], {});
+
+    expect(text).toBe(
+      [
+        '2026-10-24T15:20:00.020Z WARN  [shop] req=rc2 POST /x | FAILED 500 20ms',
+        '(1 failure, 0 malformed lines skipped)',
+      ].join('\n'),
+    );
+  });
+
+  it('leaves a failure outside any request out of the window', async () => {
+    const file = await writeLogFile(dir, 'old.log', [
+      {
+        time: '2026-10-24T10:00:00.000Z',
+        level: 'error',
+        service: 'shop',
+        scope: 'ReportJob',
+        method: 'run',
+        action: 'run',
+        phase: 'FAILED',
+        ms: 2500,
+        err: { name: 'Error', message: 'disk full', stack: STACK },
+        msg: 'ReportJob.run - run | FAILED 2500ms Error: disk full',
+      },
+      {
+        time: '2026-10-24T15:21:00.000Z',
+        level: 'info',
+        service: 'shop',
+        action: 'request',
+        target: 'POST /orders',
+        phase: 'DONE',
+        ms: 5,
+        status: 201,
+        msg: 'POST /orders | DONE 201 5ms',
+      },
+    ]);
+
+    const text = await failures([file], { sinceMinutes: 1 });
+
+    expect(text).toBe(
+      [
+        'Window: 2026-10-24T15:20:00.000Z to 2026-10-24T15:21:00.000Z, the 1 minute up to the newest line.',
+        'No failure. (0 failures, 0 malformed lines skipped)',
+      ].join('\n'),
+    );
+  });
+
+  it('reads a file that only allows reading', async () => {
+    const file = await writeLogFile(dir, 'readonly.log', ORDER_LINES);
+    await chmod(file, 0o444);
+
+    try {
+      const text = await failures([file], {});
+
+      expect(text.split('\n').at(-1)).toBe(
+        '(1 failure, 0 malformed lines skipped)',
+      );
+    } finally {
+      await chmod(file, 0o644);
+    }
   });
 
   it('returns one block per failure, newest first', async () => {

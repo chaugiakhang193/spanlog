@@ -19,6 +19,21 @@ describe('parseLogLine', () => {
     });
   }
 
+  it('reads a line whose service is the empty string', () => {
+    const parsed = parseLogLine(
+      JSON.stringify({
+        time: '2026-10-24T14:15:03.118Z',
+        level: 'info',
+        service: '',
+        action: 'run',
+        phase: 'START',
+        msg: 'run | START',
+      }),
+    );
+
+    expect(parsed?.service).toBe('');
+  });
+
   it.each([
     ['text that is not JSON', 'GET /health 200'],
     ['a JSON value that is not an object', '[1,2]'],

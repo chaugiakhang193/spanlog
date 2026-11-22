@@ -42,6 +42,17 @@ describe('findWindow', () => {
     });
   });
 
+  it('keeps the first of two lines that share the newest instant', async () => {
+    const file = await writeLogFile(dir, 'tie.log', [
+      { ...ORDER_LINES[0], time: '2026-10-24T15:21:00Z' },
+      { ...ORDER_LINES[0], time: '2026-10-24T15:21:00.000Z' },
+    ]);
+
+    const window = await findWindow([file], 5);
+
+    expect(window?.newest).toBe('2026-10-24T15:21:00Z');
+  });
+
   it('returns undefined for files without a JSON writer line', async () => {
     const file = await writeLogFile(dir, 'app.log', ['server listening', '']);
 

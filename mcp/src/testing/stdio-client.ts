@@ -40,9 +40,13 @@ export class StdioClient {
     });
   }
 
-  static start(args: readonly string[]): StdioClient {
+  static start(
+    args: readonly string[],
+    options: { cwd?: string | undefined } = {},
+  ): StdioClient {
     const child = spawn(process.execPath, [CLI_PATH, ...args], {
       stdio: ['pipe', 'pipe', 'pipe'],
+      ...options,
     });
     return new StdioClient(child);
   }

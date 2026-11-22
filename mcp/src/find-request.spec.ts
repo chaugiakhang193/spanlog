@@ -42,6 +42,41 @@ describe('findRequest', () => {
     );
   });
 
+  it('does not count a line of spaces as malformed', async () => {
+    const file = await writeLogFile(dir, 'spaces.log', [
+      '   ',
+      ...ORDER_LINES.slice(4, 5),
+    ]);
+
+    const text = await findRequest([file], { reqId: 'b81e44' });
+
+    expect(text.split('\n').at(-1)).toBe('(1 line, 0 malformed lines skipped)');
+  });
+
+  it('does not match a reqId that only extends another one', async () => {
+    const file = await writeLogFile(dir, 'prefix.log', [
+      { ...ORDER_LINES[0], reqId: 'req-1' },
+      { ...ORDER_LINES[0], time: '2026-10-24T14:15:03.119Z', reqId: 'req-12' },
+    ]);
+
+    const text = await findRequest([file], { reqId: 'req-1' });
+
+    expect(text).toBe(
+      [
+        '2026-10-24T14:15:03.118Z INFO  [shop] req=req-1 POST /orders | START',
+        '(1 line, 0 malformed lines skipped)',
+      ].join('\n'),
+    );
+  });
+
+  it('names the error of an unreadable file', async () => {
+    const missing = join(dir, 'missing.log');
+
+    await expect(
+      findRequest([missing], { reqId: 'b81e44' }),
+    ).rejects.toMatchObject({ name: 'LogFileError' });
+  });
+
   it('reads CRLF line endings', async () => {
     const file = join(dir, 'crlf.log');
     await appendFile(
