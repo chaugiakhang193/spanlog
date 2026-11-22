@@ -2,7 +2,7 @@ import importlib
 import json
 import sys
 import threading
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from sqlalchemy import (
@@ -22,7 +22,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 from sqlalchemy.pool import StaticPool
 
 from spanlog import Spanlog, json_sink
-from spanlog.sqlalchemy import _autocommits, log_queries
+from spanlog.sqlalchemy import _autocommits, _RunningQueries, log_queries
 
 meta = MetaData()
 items = Table(
@@ -47,6 +47,13 @@ class Recording:
 
     def queries(self):
         return [line for line in self.lines if line["action"] == "query"]
+
+
+class Ref:
+    """A weakref-able bag of attributes, shaped like the objects the events hand over."""
+
+    def __init__(self, **attrs):
+        self.__dict__.update(attrs)
 
 
 @pytest.fixture
@@ -433,3 +440,57 @@ def test_import_without_sqlalchemy_names_the_extra(monkeypatch):
     monkeypatch.delitem(sys.modules, "spanlog.sqlalchemy")
     with pytest.raises(ModuleNotFoundError, match=r'pip install "spanlog\[sqlalchemy\]"'):
         importlib.import_module("spanlog.sqlalchemy")
+
+
+def test_a_transaction_ending_statement_on_another_connection_keeps_the_armed_rollback():
+    recording = Recording()
+    running = _RunningQueries(recording.log)
+    armed_pooled = Ref(dbapi_connection=object())
+    other = Ref(connection=object())
+    running._armed.rollback = (armed_pooled, ["items"])
+    running.before(other, None, "ROLLBACK", None, Ref(), False)
+    running.time_rollback(lambda pooled: None, armed_pooled)
+    assert [q["tables"] for q in recording.queries() if q["op"] == "ROLLBACK"] == [
+        [],
+        ["items"],
+        ["items"],
+    ]
+
+
+def test_the_rollback_of_a_closed_connection_writes_no_line():
+    recording = Recording()
+    running = _RunningQueries(recording.log)
+    pooled = Ref(dbapi_connection=object())
+    conn = Ref(closed=True, invalidated=False, connection=pooled, dialect=SimpleNamespace())
+    transaction = running._transaction_of(conn)
+    transaction.begin()
+    transaction.statement_done("INSERT INTO items")
+    running.rolling_back(conn)
+    running.time_rollback(lambda connection: None, pooled)
+    assert recording.queries() == []
+
+
+def test_the_rollback_of_another_connection_is_passed_through():
+    recording = Recording()
+    running = _RunningQueries(recording.log)
+    running._armed.rollback = (Ref(dbapi_connection=object()), ["items"])
+    other = object()
+    called_with = []
+    running.time_rollback(called_with.append, other)
+    assert called_with == [other]
+    assert recording.queries() == []
+
+
+def test_a_missing_module_of_sqlalchemy_keeps_its_own_error(monkeypatch):
+    fake = ModuleType("sqlalchemy")
+
+    def missing(name):
+        raise ModuleNotFoundError("No module named 'sqlalchemy.engine'", name="sqlalchemy.engine")
+
+    fake.__getattr__ = missing
+    monkeypatch.setitem(sys.modules, "sqlalchemy", fake)
+    module = sys.modules["spanlog.sqlalchemy"]
+    with pytest.raises(ModuleNotFoundError, match="sqlalchemy.engine"):
+        importlib.reload(module)
+    monkeypatch.undo()
+    importlib.reload(module)

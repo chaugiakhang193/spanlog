@@ -114,3 +114,38 @@ def test_level_filter_marks_error_even_when_hidden():
         with pytest.raises(ValueError):
             log.call("second", raises)
     assert len(sink.rendered) == 1
+
+
+class Deep:
+    def dive(self, depth):
+        return self.bottom() if depth == 0 else self.dive(depth - 1)
+
+    def bottom(self):
+        raise ValueError("stock not available")
+
+
+def test_stack_frames_are_ordered_innermost_first():
+    log, sink = make()
+    with pytest.raises(ValueError):
+        log.traced(Deep(), "Deep").dive(5)
+    failed = [r for r in sink.rendered if r.fields["phase"] == "FAILED"]
+    stack = failed[0].fields["err"]["stack"]
+    assert stack.splitlines()[1].startswith("    at Deep.bottom (")
+
+
+def test_a_stack_deeper_than_32_frames_keeps_the_raise_site():
+    # log.call wraps the whole recursion. The traceback of the first report holds every
+    # level of it.
+    def dive(depth):
+        if depth == 0:
+            raise ValueError("stock not available")
+        return dive(depth - 1)
+
+    log, sink = make()
+    with pytest.raises(ValueError):
+        log.call("dive", lambda: dive(40))
+    failed = [r for r in sink.rendered if r.fields["phase"] == "FAILED"]
+    frames = failed[0].fields["err"]["stack"].splitlines()[1:]
+    assert len(frames) == 32
+    # The frames of the catching side are the ones left out.
+    assert all("dive (" in frame for frame in frames)

@@ -1,5 +1,8 @@
+from datetime import UTC, datetime
+
 import pytest
 
+from spanlog import SpanEvent, render
 from spanlog._render import js_number, round_ms, stable_json
 
 
@@ -34,8 +37,27 @@ def test_round_ms(value, expected):
 
 def test_stable_json_sorts_by_utf16_and_keeps_text_as_node():
     # Node.js 24.18.0 prints this line for the same object.
-    value = {"￿": 1, "\U0001f600": 2, "b": [True, None, 1.5], "a": "< \x1f\x7f\ud83d>"}
+    value = {"￿": 1, "\U0001f600": 2, "b": [True, None, 1.5], "a": "<\u2028\x1f\x7f\ud83d>"}
     assert (
         stable_json(value)
-        == '{"a":"< \\u001f\x7f\\ud83d>","b":[true,null,1.5],"\U0001f600":2,"￿":1}'
+        == '{"a":"<\u2028\\u001f\x7f\\ud83d>","b":[true,null,1.5],"\U0001f600":2,"￿":1}'
     )
+
+
+def test_an_empty_method_leaves_the_frame_out():
+    event = SpanEvent(
+        time=datetime(2026, 10, 24, 14, 15, 3, tzinfo=UTC),
+        service="shop",
+        req_id="7f3a9c",
+        scope="OrderService",
+        method="",
+        action="call",
+        target="InventoryService.reserve",
+        phase="START",
+    )
+    rendered = render(event, 420)
+    assert rendered.msg == "call InventoryService.reserve | START"
+    assert rendered.lines == [
+        "2026-10-24 21:15:03.000 +07:00 INFO  [shop] req=7f3a9c "
+        "call InventoryService.reserve | START"
+    ]

@@ -1,5 +1,6 @@
 import asyncio
 import gc
+import re
 import threading
 import time
 
@@ -10,9 +11,11 @@ from fastapi.responses import StreamingResponse
 
 from server_support import Inventory, ListSink, Orders, fetch, free_port, lines_end, wait_for
 from spanlog import Spanlog, get_request_id
+from spanlog._http import new_request_id
 from spanlog.asgi import LogRequests as AsgiLogRequests
 from spanlog.asgi import _path_of as asgi_path_of
 from spanlog.asgi import _ResponseState
+from support import ListSink as RenderedSink
 
 
 @pytest.fixture
@@ -192,6 +195,89 @@ def test_asgi_exception_in_worker_thread(asgi_server):
 
 def test_asgi_path_without_raw_path_is_escaped():
     assert asgi_path_of({"path": "/a\nb"}) == "/a%0Ab"
+
+
+def test_asgi_raw_path_is_kept_as_the_client_sent_it():
+    assert asgi_path_of({"raw_path": b"/a%2Fb?q=1", "path": "/a/b"}) == "/a%2Fb"
+
+
+def test_asgi_other_scope_types_pass_through_without_lines():
+    seen = []
+
+    async def app(scope, receive, send):
+        seen.append(scope["type"])
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    sink = RenderedSink()
+    log = Spanlog(service="shop", sink=sink, utc_offset_minutes=0)
+    for scope_type in ("websocket", "lifespan"):
+        asyncio.run(AsgiLogRequests(app, log=log)({"type": scope_type}, receive, None))
+    assert seen == ["websocket", "lifespan"]
+    assert sink.rendered == []
+
+
+def test_asgi_cancelled_request_ends_aborted():
+    async def app(scope, receive, send):
+        await asyncio.Event().wait()
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        pass
+
+    sink = RenderedSink()
+    log = Spanlog(service="shop", sink=sink, utc_offset_minutes=0)
+    scope = {"type": "http", "method": "GET", "path": "/x", "headers": []}
+
+    async def main():
+        task = asyncio.ensure_future(AsgiLogRequests(app, log=log)(scope, receive, send))
+        await asyncio.sleep(0.01)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert sink.rendered[1].msg.startswith("GET /x | ABORTED")
+
+
+def asgi_send_recorder(sent):
+    async def send(message):
+        sent.append(message)
+
+    return send
+
+
+@pytest.mark.parametrize(("length", "kept"), [(64, True), (65, False)])
+def test_asgi_safe_id_of_up_to_64_characters_is_kept(length, kept):
+    sent = []
+    incoming = b"a" * length
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    sink = RenderedSink()
+    log = Spanlog(service="shop", sink=sink, utc_offset_minutes=0)
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/x",
+        "headers": [(b"x-request-id", incoming)],
+    }
+    asyncio.run(AsgiLogRequests(app, log=log)(scope, receive, asgi_send_recorder(sent)))
+    header = [value for name, value in sent[0]["headers"] if name == b"x-request-id"]
+    assert (header == [incoming]) is kept
+    assert sink.rendered[0].fields["reqId"] == header[0].decode()
+
+
+def test_the_generated_request_id_is_eight_hexadecimal_characters():
+    assert re.fullmatch(r"[0-9a-f]{8}", new_request_id())
 
 
 def poll_state(receive):

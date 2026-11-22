@@ -36,6 +36,13 @@ def test_same_scope_call_is_debug():
     assert levels["Orders.local - run"] == "info"
 
 
+def test_a_call_to_another_scope_is_info():
+    log, sink = make()
+    traced_pair(log).handle()
+    levels = {r.msg.split(" | ")[0]: r.level for r in sink.rendered}
+    assert levels["Orders.handle - call Inventory.reserve"] == "info"
+
+
 def test_side_by_side_tasks_keep_their_own_frame():
     log, sink = make()
     orders = traced_pair(log)
@@ -152,3 +159,38 @@ def test_slow_phase():
     log.call("step", lambda: 1)
     assert sink.rendered[-1].fields["phase"] == "SLOW"
     assert sink.rendered[-1].level == "warn"
+
+
+def test_dunder_methods_are_not_wrapped():
+    class Plain:
+        def __repr__(self):
+            return "plain"
+
+        def work(self):
+            return 1
+
+    log, _ = make()
+    plain = log.traced(Plain(), "Plain")
+    assert plain.work() == 1
+    # The traced mark is the only dunder-named attribute the wrapper is allowed to set.
+    assert sorted(
+        name for name in vars(plain) if name.startswith("__") and name.endswith("__")
+    ) == ["__spanlog_traced__"]
+
+
+def test_the_default_slow_ms_is_500(monkeypatch):
+    log, sink = make()
+    ticks = iter([0.0, 0.5, 0.0, 0.501])
+    monkeypatch.setattr("spanlog._core.time.perf_counter", lambda: next(ticks))
+    log.call("at the limit", lambda: 1)
+    log.call("past it", lambda: 1)
+    assert [r.fields["phase"] for r in sink.rendered] == ["START", "DONE", "START", "SLOW"]
+
+
+def test_a_call_ending_exactly_at_slow_ms_is_done(monkeypatch):
+    log, sink = make(slow_ms=500)
+    ticks = iter([0.0, 0.5, 0.0, 0.502])
+    monkeypatch.setattr("spanlog._core.time.perf_counter", lambda: next(ticks))
+    log.call("exact", lambda: 1)
+    log.call("past", lambda: 1)
+    assert [r.fields["phase"] for r in sink.rendered] == ["START", "DONE", "START", "SLOW"]

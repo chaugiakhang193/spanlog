@@ -10,6 +10,7 @@ from server_support import Inventory, ListSink, Orders, fetch, free_port, lines_
 from spanlog import Spanlog, get_request_id
 from spanlog.wsgi import LogRequests as WsgiLogRequests
 from spanlog.wsgi import _path_of as wsgi_path_of
+from support import ListSink as RenderedSink
 
 
 @pytest.fixture
@@ -204,3 +205,42 @@ def test_wsgi_close_before_the_first_chunk_is_aborted():
     wrapper.close()
     assert body.closed
     assert sink.lines[1].startswith("GET /x | ABORTED")
+
+
+def test_wsgi_request_id_set_by_the_app_is_not_replaced():
+    sent = []
+
+    def app(environ, start_response):
+        start_response("200 OK", [("X-Request-Id", "app-id")])
+        return [b"a"]
+
+    sink = RenderedSink()
+    log = Spanlog(service="shop", sink=sink, utc_offset_minutes=0)
+
+    def start_response(status, headers, exc_info=None):
+        sent.append(headers)
+        return lambda data: None
+
+    environ = {"REQUEST_METHOD": "GET", "PATH_INFO": "/x"}
+    body = WsgiLogRequests(app, log=log)(environ, start_response)
+    list(body)
+    body.close()
+    ids = [value for name, value in sent[0] if name.lower() == "x-request-id"]
+    assert ids == ["app-id"]
+
+
+def test_wsgi_app_that_raises_ends_the_request_failed():
+    def app(environ, start_response):
+        raise ValueError("boom")
+
+    sink = RenderedSink()
+    log = Spanlog(service="shop", sink=sink, utc_offset_minutes=0)
+
+    def start_response(status, headers, exc_info=None):
+        return lambda data: None
+
+    environ = {"REQUEST_METHOD": "GET", "PATH_INFO": "/x"}
+    with pytest.raises(ValueError, match="boom"):
+        WsgiLogRequests(app, log=log)(environ, start_response)
+    assert len(sink.rendered) == 2
+    assert sink.rendered[1].msg.startswith("GET /x | FAILED 500")
