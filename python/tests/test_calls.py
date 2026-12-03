@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from spanlog import get_request_id
-from support import Inventory, make, traced_pair
+from support import ClassRaises, Inventory, make, traced_pair
 
 
 def test_sync_lines():
@@ -159,6 +159,18 @@ def test_slow_phase():
     log.call("step", lambda: 1)
     assert sink.rendered[-1].fields["phase"] == "SLOW"
     assert sink.rendered[-1].level == "warn"
+
+
+def test_a_traced_method_returns_a_value_whose_class_attribute_raises():
+    value = ClassRaises()
+
+    class Service:
+        def get(self):
+            return value
+
+    log, sink = make()
+    assert log.traced(Service(), "Service").get() is value
+    assert sink.msgs == ["Service.get - run | START", "Service.get - run | DONE"]
 
 
 def test_dunder_methods_are_not_wrapped():

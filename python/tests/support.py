@@ -76,3 +76,11 @@ class Orders:
 
 def traced_pair(log):
     return log.traced(Orders(log.traced(Inventory(), "Inventory")), "Orders")
+
+
+class ClassRaises:
+    """A value whose __class__ raises, as an unbound proxy does."""
+
+    @property
+    def __class__(self):
+        raise RuntimeError("not bound")

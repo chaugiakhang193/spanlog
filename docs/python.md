@@ -95,6 +95,13 @@ rows = await log.acall(
 
 Without `summarize`, a list or a tuple is summarized as its length.
 
+When the function given to `call` returns a coroutine, as `lambda: client.fetch(sku)` does for an `async def fetch`, the
+line ends when the coroutine ends and `summarize` gets the value the coroutine returns. A function that returns a `Task`
+or a `Future` ends its line when it returns. `call` refuses an `async def` itself with a `TypeError`. If the function is
+typed as returning `Awaitable[R]`, the second overload types `summarize` as accepting the awaitable itself. At runtime,
+`summarize` receives the awaited result of a native coroutine. Type the function as returning `Coroutine[Any, Any, R]`
+to make `summarize` accept `R`.
+
 ## Requests
 
 `LogRequests(app, log=log, header="x-request-id")` runs each request in its own context and sets the id on the response. An

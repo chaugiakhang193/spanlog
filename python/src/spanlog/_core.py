@@ -3,12 +3,13 @@ from __future__ import annotations
 import functools
 import inspect
 import time
+import types
 import warnings
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar, cast, overload
 
 from ._context import Frame, RequestScope, SpanContext, current_context
 from ._failure import describe_thrown, error_info, without_own_frames
@@ -19,6 +20,7 @@ from ._sinks import SpanSink, pretty_sink
 from ._sql import SqlSummary, query_target, summarize_sql
 
 T = TypeVar("T")
+R = TypeVar("R")
 
 DEFAULT_SLOW_MS = 500.0
 
@@ -232,7 +234,9 @@ class Spanlog:
                 current_context.reset(token)
             # A decorator around an async def hides it from inspect. The line ends when
             # the coroutine ends, and the coroutine runs in the frame of this method.
-            if inspect.iscoroutine(result):
+            # The exact type is compared because isinstance reads __class__, which a
+            # proxy may raise from.
+            if type(result) is types.CoroutineType:
                 return self._await_in_frame(owner, context, started_at, result)
             self._finish(owner, context.request, started_at, result)
             return result
@@ -287,6 +291,17 @@ class Spanlog:
             ) from failure
         return target
 
+    @overload
+    def call(
+        self,
+        target: str,
+        fn: Callable[[], Coroutine[Any, Any, R]],
+        *,
+        params: dict[str, Any] | None = None,
+        summarize: Callable[[R], dict[str, Any]],
+    ) -> Coroutine[Any, Any, R]: ...
+
+    @overload
     def call(
         self,
         target: str,
@@ -294,8 +309,21 @@ class Spanlog:
         *,
         params: dict[str, Any] | None = None,
         summarize: Callable[[T], dict[str, Any]] | None = None,
-    ) -> T:
-        """Run fn as an explicit call named target and write its lines."""
+    ) -> T: ...
+
+    def call(
+        self,
+        target: str,
+        fn: Callable[[], Any],
+        *,
+        params: dict[str, Any] | None = None,
+        summarize: Callable[[Any], dict[str, Any]] | None = None,
+    ) -> Any:
+        """Run fn as an explicit call named target and write its lines.
+
+        When fn returns a coroutine, the line ends when that coroutine ends and
+        summarize gets the value the coroutine returns.
+        """
         if inspect.iscoroutinefunction(fn):
             raise TypeError(f"spanlog: {target} is async. Use `await log.acall(...)`.")
         owner, context = _call_owner(target)
@@ -308,6 +336,12 @@ class Spanlog:
             raise
         finally:
             current_context.reset(token)
+        # A lambda around an async def hides it from inspect. The line ends when the
+        # coroutine ends, and the coroutine runs in the frame of this call. The exact
+        # type is compared because isinstance reads __class__, which a proxy may raise
+        # from, and the coroutine type cannot be subclassed.
+        if type(result) is types.CoroutineType:
+            return self._await_in_frame(owner, context, started_at, result, summarize, True)
         self._finish(owner, context.request, started_at, result, summarize, True)
         return result
 
@@ -449,7 +483,8 @@ def _summary_of(
 ) -> dict[str, Any] | None:
     if summarize is not None:
         return summarize(result)
-    return {"count": len(result)} if isinstance(result, (list, tuple)) else None
+    # type() is read rather than __class__, which a proxy may raise from.
+    return {"count": len(result)} if issubclass(type(result), (list, tuple)) else None
 
 
 # getattr_static reads a property without running it. Generators stay as they are,
