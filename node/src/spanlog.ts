@@ -193,13 +193,13 @@ class Logger {
       return target;
     }
     const methods = target as Record<string, unknown>;
-    for (const name of asyncMethodNames(target)) {
+    for (const { name, enumerable } of asyncMethods(target)) {
       const original = methods[name] as AsyncMethod;
       Object.defineProperty(target, name, {
         value: this.wrapMethod(scope, name, original),
         writable: true,
         configurable: true,
-        enumerable: false,
+        enumerable,
       });
     }
     tracedTargets.add(target);
@@ -481,13 +481,13 @@ function summaryOf<T>(
   return Array.isArray(result) ? { count: result.length } : undefined;
 }
 
-// asyncMethodNames walks target and its prototypes up to Object.prototype.
+// asyncMethods walks target and its prototypes up to Object.prototype.
 // The nearest definition of a name wins. A synchronous override hides an
 // async method of the same name further up. Getters and setters are skipped
 // without being called.
-function asyncMethodNames(target: object): string[] {
+function asyncMethods(target: object) {
   const seen = new Set<string>();
-  const names: string[] = [];
+  const methods: { name: string; enumerable: boolean }[] = [];
   for (
     let holder: object | null = target;
     holder !== null && holder !== Object.prototype;
@@ -500,11 +500,16 @@ function asyncMethodNames(target: object): string[] {
       seen.add(name);
       const descriptor = Object.getOwnPropertyDescriptor(holder, name);
       if (descriptor !== undefined && isAsyncFunction(descriptor.value)) {
-        names.push(name);
+        // Inherited methods stay out of Object.keys and object spreads.
+        // The descriptor from the walk avoids another lookup on a proxy target.
+        methods.push({
+          name,
+          enumerable: holder === target && descriptor.enumerable === true,
+        });
       }
     }
   }
-  return names;
+  return methods;
 }
 
 // A method that returns a Promise without the async keyword cannot be told

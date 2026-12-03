@@ -239,6 +239,88 @@ describe('traced', () => {
     expect(written[1]?.level).toBe('warn');
   });
 
+  it('keeps the methods of an object literal in a spread', async () => {
+    const { spanlog, written } = setup();
+    const service = spanlog.traced(
+      {
+        async reserve(sku: string): Promise<number> {
+          return sku.length;
+        },
+      },
+      'InventoryService',
+    );
+
+    expect(await { ...service }.reserve('A1')).toBe(2);
+    expect(Object.keys(service)).toEqual(['reserve']);
+    expect(written.map(shape)).toEqual([
+      'InventoryService.reserve - run | START',
+      'InventoryService.reserve - run | DONE Nms',
+    ]);
+  });
+
+  it('leaves the methods of a class out of the keys of its instance', () => {
+    const { spanlog } = setup();
+    const service = spanlog.traced(new InventoryService(), 'InventoryService');
+
+    expect(Object.keys(service)).toEqual([]);
+  });
+
+  it('traces an inherited method without looking up its descriptor on the target', async () => {
+    const { spanlog } = setup();
+    const target = new Proxy(new InventoryService(), {
+      getOwnPropertyDescriptor(instance, key) {
+        if (key === 'reserve') {
+          throw new Error('descriptor unavailable for reserve');
+        }
+        return Reflect.getOwnPropertyDescriptor(instance, key);
+      },
+    });
+
+    const service = spanlog.traced(target, 'InventoryService');
+
+    expect(await service.reserve('A1')).toBe(2);
+  });
+
+  it('leaves an inherited method out of the keys after tracing', async () => {
+    const { spanlog, written } = setup();
+    const service = spanlog.traced(
+      Object.create({
+        async reserve(sku: string): Promise<number> {
+          return sku.length;
+        },
+      }) as { reserve(sku: string): Promise<number> },
+      'InventoryService',
+    );
+
+    expect(Object.keys(service)).toEqual([]);
+    expect(await service.reserve('A1')).toBe(2);
+    expect(written.map(shape)).toEqual([
+      'InventoryService.reserve - run | START',
+      'InventoryService.reserve - run | DONE Nms',
+    ]);
+  });
+
+  it('keeps a hidden own method out of the keys after tracing', async () => {
+    const { spanlog, written } = setup();
+    const target = {} as { reserve(sku: string): Promise<number> };
+    Object.defineProperty(target, 'reserve', {
+      async value(sku: string): Promise<number> {
+        return sku.length;
+      },
+      writable: true,
+      configurable: true,
+      enumerable: false,
+    });
+    const service = spanlog.traced(target, 'InventoryService');
+
+    expect(Object.keys(service)).toEqual([]);
+    expect(await service.reserve('A1')).toBe(2);
+    expect(written.map(shape)).toEqual([
+      'InventoryService.reserve - run | START',
+      'InventoryService.reserve - run | DONE Nms',
+    ]);
+  });
+
   it('uses the default slowMs of 500', async () => {
     const { spanlog, written } = setup();
     let clock = 0;
