@@ -4,7 +4,21 @@ spanlog follows [Semantic Versioning](https://semver.org). Before 1.0, a minor v
 functions. The npm package, the Go module and the PyPI package share one version number and the log format of
 [log-format.md](log-format.md).
 
-## Unreleased
+## 0.1.1 - 2026-12-03
+
+### Node.js
+
+- `traced` keeps the methods of an object literal in `Object.keys` and in a spread of the object. They were left out, and
+  a call through the spread failed.
+
+### Python
+
+- `call` ends its line when the coroutine returned by its function ends. The line ended with `DONE` before the coroutine
+  ran, also when it failed later.
+- `summarize` of such a `call` gets the value the coroutine returns. The `Coroutine` overload of `call` types `summarize`
+  to accept that value. It got the coroutine before it ran.
+- A value whose `__class__` raises passes through a method wrapped by `traced`, and `call` returns it without a warning.
+  The method raised the error of `__class__`, and `call` warned that `summarize` failed.
 
 ### Docs
 

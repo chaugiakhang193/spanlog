@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "spanlog"
-version = "0.1.0"
+version = "0.1.1"
 description = "Readable call-boundary logs: one line when a call starts, one when it ends."
 readme = "README.md"
 license = "MIT"

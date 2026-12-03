@@ -1,6 +1,6 @@
 {
   "name": "spanlog",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Readable call-boundary logs for Node.js: START and DONE lines with timing, written to the application's own logger",
   "keywords": [
     "logging",
